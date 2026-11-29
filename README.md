@@ -23,7 +23,7 @@ Install the Python package from [PyPI](https://pypi.org/project/pixtreme-transpo
 python -m pip install pixtreme-transport-ffmpeg
 ```
 
-The package requires CPython 3.12 or newer and `pixtreme>=2.34.0`. Wheels use the
+The package requires CPython 3.12 or newer and `pixtreme>=2.35.0`. Wheels use the
 CPython stable ABI (`abi3`). Linux x86_64 wheels require glibc 2.28 or newer.
 Check the assets in the [Release for your version](https://github.com/sync-dev-org/pixtreme-transport-ffmpeg/releases)
 for available platforms. Windows x86_64 artifacts are added only for versions
@@ -32,7 +32,7 @@ that have passed native Windows build and runtime checks.
 For C and C++, obtain the SDK archive from the same Release. The SDK contains
 shared libraries, public headers and a CMake package. A Conan 2 recipe named
 `pixtreme-transport-ffmpeg`, which downloads this SDK, is distributed separately
-to the publisher's organisation projects. The pixtreme SDK, version 2.34.0 or newer, is also required. When installing
+to the publisher's organisation projects. The pixtreme SDK, version 2.35.0 or newer, is also required. When installing
 archives manually, make both SDKs discoverable to CMake and their shared
 libraries discoverable to the operating system's library loader.
 
@@ -364,6 +364,10 @@ time base. The GPU-to-CPU copy finishes before `send()` returns, even when it
 returns `False`, so input storage is reusable. Encoding performs no colour or
 layout conversion. `frame_rate=Fraction(...)` is a separate optional declaration,
 not an inference from the timestamp clock.
+`range="auto"` follows pixtreme's construction rule: full for RGB and legal for
+YUV/gray. C and C++ descriptions initialized with `PIXTREME_PIXEL_BUFFER_DESC_INIT`
+use this rule. An explicit null range (`None` in Python) remains unspecified;
+Python also leaves an omitted range unspecified.
 
 `AudioEncoder("libopus", time_base=Fraction(1, 48000))` accepts the same PCM
 format that `AudioDecoder` returns. `send(pcm, presentation_time)` takes exact
@@ -606,6 +610,9 @@ range and chroma location. Picture declarations take precedence over stream
 declarations; a declaration absent from both remains unknown. Known declarations
 without a matching pixtreme token are errors. The reader applies no colour
 conversion or default colour declarations.
+Planar GBR layouts (`gbrp`, `gbrap`, `gbrp16be`, `gbrap16be`, `gbrp10msb`,
+`gbrp12msb`) retain legal and full range in decoding and encoding. Packed RGB layouts cannot retain a legal
+range declaration, and RGB layouts cannot retain a non-identity matrix.
 
 Primaries, transfer and matrix declarations use pixtreme's H.273 mapping.
 Primaries code 1 returns `sRGB`, transfer code 1 returns `Rec.709`, and matrix
@@ -656,6 +663,7 @@ The shared reader/decoder/encoder mapping includes these pixtreme layouts:
 | `yuv420p`, `yuv422p`, `yuv444p`, `gbrp` | 8, 9, 10, 12, 14, 16 |
 | `yuva444p` | 8, 9, 10, 12, 16 |
 | `gbrap` | 8, 10, 12, 14, 16 |
+| `gbrp10msb`; `gbrp12msb` | 10; 12, little-endian MSB-aligned words |
 | `gray`; `ya` | 8, 9, 10, 12, 14, 16; 8, 16 |
 | `yuv410p`, `yuv411p`; `yuv440p` | 8; 8, 10, 12 |
 | `yuva420p`; `yuva422p` | 8, 9, 10, 16; 8, 9, 10, 12, 16 |
@@ -667,7 +675,7 @@ The shared reader/decoder/encoder mapping includes these pixtreme layouts:
 
 FFmpeg's `yuvj420p`, `yuvj422p`, `yuvj444p`, `yuvj411p` and `yuvj440p`
 use the corresponding YUV layout and retain the declared full range. Word
-samples use LSB alignment except `p010`, `p012`, `p210` and `p212`, which use
+samples use LSB alignment except `p010`, `p012`, `p210`, `p212`, `gbrp10msb` and `gbrp12msb`, which use
 MSB alignment. Each layout and effective bit depth must pass pixtreme's layout
 validation. The effective depth is the
 decoder's output precision; ProRes alpha is not guaranteed at its full 16-bit
@@ -678,11 +686,11 @@ format is representable.
 The reader rejects unsupported inputs with a path and reason:
 
 - Interlaced pictures and formats that cannot map directly to PixelBuffer.
-  With pixtreme 2.34.0, examples include paletted, floating-point, Bayer, XYZ
+  With pixtreme 2.35.0, examples include paletted, floating-point, Bayer, XYZ
   and hardware surface formats, and big-endian layouts without a corresponding
   pixtreme token.
 - Colour declarations without equivalent pixtreme tokens, including limited
-  range or a YCbCr matrix on RGB pictures.
+  range on packed RGB pictures or a non-identity matrix on RGB pictures.
 - Inputs without presentation timestamps, files without video, unavailable
   decoders, unreadable files, and corrupt packets or failed decoding.
 
