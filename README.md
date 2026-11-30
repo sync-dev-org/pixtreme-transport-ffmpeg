@@ -610,6 +610,12 @@ range and chroma location. Picture declarations take precedence over stream
 declarations; a declaration absent from both remains unknown. Known declarations
 without a matching pixtreme token are errors. The reader applies no colour
 conversion or default colour declarations.
+H.273 matrix 0 (Identity) on planar 4:4:4 YCbCr returns `gbrp` (`gbrap`
+with alpha), preserving the plane order, samples, precision and bit alignment;
+matrix and chroma location are unknown. Planar GBR pictures that the decoder
+itself outputs for Identity also leave chroma location unknown. An Identity declaration supplied only
+by the stream on subsampled or gray pictures leaves the format unchanged and
+the matrix unknown.
 Planar GBR layouts (`gbrp`, `gbrap`, `gbrp16be`, `gbrap16be`, `gbrp10msb`,
 `gbrp12msb`) retain legal and full range in decoding and encoding. Packed RGB layouts cannot retain a legal
 range declaration, and RGB layouts cannot retain a non-identity matrix.
