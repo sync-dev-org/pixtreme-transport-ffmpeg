@@ -19,3 +19,7 @@ This distribution builds libaom from source and statically links it into FFmpeg
 for AV1 encoding. Its BSD-2-Clause LICENSE and separate Alliance for Open Media
 patent license terms in PATENTS accompany the wheel, SDK and corresponding source.
 See libaom-av1/LICENSE and libaom-av1/PATENTS in the distribution licenses.
+
+This distribution builds Kvazaar 2.3.1 from source and statically links it into
+FFmpeg for HEVC encoding. Its BSD-3-Clause license accompanies the wheel, SDK
+and corresponding source. See kvazaar/LICENSE in the distribution licenses.

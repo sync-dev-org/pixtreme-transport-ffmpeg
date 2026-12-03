@@ -23,7 +23,7 @@ Install the Python package from [PyPI](https://pypi.org/project/pixtreme-transpo
 python -m pip install pixtreme-transport-ffmpeg
 ```
 
-The package requires CPython 3.12 or newer and `pixtreme>=2.36.0`. Wheels use the
+The package requires CPython 3.12 or newer and `pixtreme>=2.40.0`. Wheels use the
 CPython stable ABI (`abi3`). Linux x86_64 wheels require glibc 2.28 or newer.
 Check the assets in the [Release for your version](https://github.com/sync-dev-org/pixtreme-transport-ffmpeg/releases)
 for available platforms. Windows x86_64 artifacts are added only for versions
@@ -32,7 +32,7 @@ that have passed native Windows build and runtime checks.
 For C and C++, obtain the SDK archive from the same Release. The SDK contains
 shared libraries, public headers and a CMake package. A Conan 2 recipe named
 `pixtreme-transport-ffmpeg`, which downloads this SDK, is distributed separately
-to the publisher's organisation projects. The pixtreme SDK, version 2.36.0 or newer, is also required. When installing
+to the publisher's organisation projects. The pixtreme SDK, version 2.40.0 or newer, is also required. When installing
 archives manually, make both SDKs discoverable to CMake and their shared
 libraries discoverable to the operating system's library loader.
 
@@ -388,7 +388,7 @@ the option value. The library silences its bundled FFmpeg's logs for reader,
 demux, decode, encode, mux and capability queries, with no public log controls.
 Codec threads default to one; the `threads` option changes that count. Explicit
 encoder names take precedence over codec names:
-`libopenh264` selects H.264, `libopus` selects Opus and `libaom-av1` selects AV1.
+`libopenh264` selects H.264, `libkvazaar` selects HEVC, `libopus` selects Opus and `libaom-av1` selects AV1.
 In particular, `opus` names FFmpeg's experimental native encoder. An unsupported
 encoder or setting fails without selecting another implementation.
 
@@ -692,7 +692,7 @@ format is representable.
 The reader rejects unsupported inputs with a path and reason:
 
 - Interlaced pictures and formats that cannot map directly to PixelBuffer.
-  With pixtreme 2.36.0, examples include paletted, floating-point, Bayer, XYZ
+  With pixtreme 2.40.0, examples include paletted, floating-point, Bayer, XYZ
   and hardware surface formats, and big-endian layouts without a corresponding
   pixtreme token.
 - Colour declarations without equivalent pixtreme tokens, including limited
@@ -711,7 +711,7 @@ The library is provided under the [MIT license](https://github.com/sync-dev-org/
 FFmpeg shared libraries in an LGPL configuration with GPL and nonfree components
 disabled. FFmpeg's [LGPL 2.1 or later license](https://github.com/sync-dev-org/pixtreme-transport-ffmpeg/blob/main/licenses/FFmpeg-LGPL-2.1.txt) and
 the [FFmpeg notice](https://github.com/sync-dev-org/pixtreme-transport-ffmpeg/blob/main/licenses/FFmpeg-NOTICE.txt) accompany this distribution.
-Third-party notices also cover dav1d, zlib, liblzma, bzip2, OpenH264, libopus, libaom (including PATENTS) and nanobind.
+Third-party notices also cover dav1d, zlib, liblzma, bzip2, OpenH264, libopus, libaom (including PATENTS), Kvazaar and nanobind.
 
 The external encoder libraries are built from source and statically linked
 into FFmpeg:
@@ -721,6 +721,7 @@ into FFmpeg:
 | OpenH264 | `libopenh264` (H.264) | BSD-2-Clause |
 | libopus | `libopus` (Opus) | BSD-3-Clause |
 | libaom | `libaom-av1` (AV1) | BSD-2-Clause |
+| Kvazaar | `libkvazaar` (HEVC) | BSD-3-Clause |
 
 Cisco's patent-fee coverage for its separately downloaded OpenH264 binary is
 not assumed for this source build; see the [Cisco binary terms](https://www.openh264.org/BINARY_LICENSE.txt).
