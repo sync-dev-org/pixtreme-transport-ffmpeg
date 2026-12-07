@@ -23,7 +23,7 @@ Install the Python package from [PyPI](https://pypi.org/project/pixtreme-transpo
 python -m pip install pixtreme-transport-ffmpeg
 ```
 
-The package requires CPython 3.12 or newer and `pixtreme>=2.40.0`. Wheels use the
+The package requires CPython 3.12 or newer and `pixtreme>=3.2.1`. Wheels use the
 CPython stable ABI (`abi3`). Linux x86_64 wheels require glibc 2.28 or newer.
 Check the assets in the [Release for your version](https://github.com/sync-dev-org/pixtreme-transport-ffmpeg/releases)
 for available platforms. Windows x86_64 artifacts are added only for versions
@@ -32,7 +32,7 @@ that have passed native Windows build and runtime checks.
 For C and C++, obtain the SDK archive from the same Release. The SDK contains
 shared libraries, public headers and a CMake package. A Conan 2 recipe named
 `pixtreme-transport-ffmpeg`, which downloads this SDK, is distributed separately
-to the publisher's organisation projects. The pixtreme SDK, version 2.40.0 or newer, is also required. When installing
+to the publisher's organisation projects. The pixtreme SDK, version 3.2.1 or newer, is also required. When installing
 archives manually, make both SDKs discoverable to CMake and their shared
 libraries discoverable to the operating system's library loader.
 
@@ -45,7 +45,7 @@ FFmpeg executable is unnecessary for using the library.
 from fractions import Fraction
 from pixtreme.transport import ffmpeg
 
-with ffmpeg.open("clip.mov", device=0) as reader:
+with ffmpeg.open("clip.mov") as reader:
     info = reader.stream_info
     print(info.codec, info.width, info.height, info.pixel_format, info.bit_depth)
     reader.seek(Fraction(5, 1))
@@ -54,9 +54,11 @@ with ffmpeg.open("clip.mov", device=0) as reader:
         print(picture.presentation_time, picture.duration)
 ```
 
-`ffmpeg.Reader(path, device=0)` also opens a file directly. Paths accept strings
-and `os.PathLike` values. `device` selects a CUDA device ordinal after any
-`CUDA_VISIBLE_DEVICES` selection.
+`ffmpeg.Reader(path)` also opens a file directly. Paths accept strings
+and `os.PathLike` values. `open`, `Reader` and `VideoDecoder` accept an optional
+`device`: a pixtreme `Device` or a string such as `"cuda:0"`. Omitting it or
+passing `None` selects the primary backend's device 0. Device indices are
+relative to any `CUDA_VISIBLE_DEVICES` selection. Integers are rejected.
 
 `stream_info` describes the first decoded picture: FFmpeg's codec name, width,
 height, pixtreme pixel-format token, effective bit depth and `frame_period`.
@@ -207,7 +209,7 @@ C++ callables use the same return values; exceptions become `IO_FAILED`.
 
 ### Video and audio decode
 
-`VideoDecoder(stream, device=0)` accepts packets for the configured stream index
+`VideoDecoder(stream)` accepts packets for the configured stream index
 and the same unreduced time-base integers. `receive()` returns a
 `DecodedPicture` with owned GPU `pixels`, the decoder's `codec`, optional integer
 `pts`/`duration` and the original time base. Unlike the reader's picture times,
@@ -325,7 +327,7 @@ def receive_available(decoder):
 
 with ffmpeg.Demuxer("clip.mov") as demux:
     stream = next(s for s in demux.streams if s.kind == "video")
-    with ffmpeg.VideoDecoder(stream, device=0) as decoder:
+    with ffmpeg.VideoDecoder(stream) as decoder:
         while (packet := demux.read()) is not None:
             if packet.stream_index != stream.index:
                 continue
@@ -496,7 +498,7 @@ Use C++17 or newer. Save this example as `reader.cpp`:
 int main() {
     namespace ff = pixtreme::transport::ffmpeg;
     try {
-        ff::Reader reader("clip.mov", 0);
+        ff::Reader reader("clip.mov", pixtreme::device("cuda", 0));
         const auto info = reader.stream_info();
         std::cout << info.codec << ' ' << info.width << 'x' << info.height << '\n';
         reader.seek({5, 1});
@@ -518,7 +520,8 @@ int main() {
 `std::optional<Picture>`, empty at the end of the stream. Times use
 `RationalSeconds {numerator, denominator}`; durations and frame periods are
 optional. A picture's `pixtreme::pixel_buffer` retains its storage independently
-of the reader.
+of the reader. `Reader` and `VideoDecoder` accept `pixtreme::device` values;
+omitting the device selects the primary backend's device 0.
 
 ## C
 
@@ -539,9 +542,10 @@ int main(void) {
     pixtreme_transport_ffmpeg_stream_info info = PIXTREME_TRANSPORT_FFMPEG_STREAM_INFO_INIT;
     pixtreme_transport_ffmpeg_seconds time = PIXTREME_TRANSPORT_FFMPEG_SECONDS_INIT;
     pixtreme_transport_ffmpeg_picture picture = PIXTREME_TRANSPORT_FFMPEG_PICTURE_INIT;
-    if (pixtreme_transport_ffmpeg_runtime_abi_version() != PIXTREME_TRANSPORT_FFMPEG_ABI_VERSION)
+    if (!pixtreme_transport_ffmpeg_abi_compatible(PIXTREME_TRANSPORT_FFMPEG_ABI_MAJOR,
+                                                  PIXTREME_TRANSPORT_FFMPEG_ABI_MINOR))
         return 2;
-    options.device = 0;
+    options.device = NULL;  /* Primary backend's device 0. */
     if (pixtreme_transport_ffmpeg_reader_open("clip.mov", &options, &reader, &error))
         goto failure;
     if (pixtreme_transport_ffmpeg_reader_stream_info(reader, &info, &error))
@@ -576,6 +580,13 @@ failure:
 The `*_INIT` macros initialise the size-tagged C records. C error reasons have
 the `PIXTREME_TRANSPORT_FFMPEG_` prefix; their numeric identifiers agree with
 the C++ and Python interfaces. No C++ exception crosses the C ABI.
+
+C ABI major 2 uses `const pixtreme_device_t *` for the reader options and video
+decoder's device argument. Initialise an explicit value with
+`pixtreme_device_init` or `pixtreme_device_parse`, then pass its address. A null
+device selects the primary backend's device 0. Device values are validated and
+copied during construction without initializing a GPU; the caller only keeps
+the input value alive through that call.
 
 With the SDKs available to CMake, build both examples using:
 
@@ -692,7 +703,7 @@ format is representable.
 The reader rejects unsupported inputs with a path and reason:
 
 - Interlaced pictures and formats that cannot map directly to PixelBuffer.
-  With pixtreme 2.40.0, examples include paletted, floating-point, Bayer, XYZ
+  Examples include paletted, floating-point, Bayer, XYZ
   and hardware surface formats, and big-endian layouts without a corresponding
   pixtreme token.
 - Colour declarations without equivalent pixtreme tokens, including limited
