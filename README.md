@@ -23,7 +23,7 @@ Install the Python package from [PyPI](https://pypi.org/project/pixtreme-transpo
 python -m pip install pixtreme-transport-ffmpeg
 ```
 
-The package requires CPython 3.12 or newer and `pixtreme>=3.10.1`. Wheels use the
+The package requires CPython 3.12 or newer and `pixtreme>=3.11.2`. Wheels use the
 CPython stable ABI (`abi3`). Linux x86_64 wheels require glibc 2.28 or newer.
 Check the assets in the [Release for your version](https://github.com/sync-dev-org/pixtreme-transport-ffmpeg/releases)
 for available platforms. Windows x86_64 artifacts are added only for versions
@@ -32,7 +32,7 @@ that have passed native Windows build and runtime checks.
 For C and C++, obtain the SDK archive from the same Release. The SDK contains
 shared libraries, public headers and a CMake package. A Conan 2 recipe named
 `pixtreme-transport-ffmpeg`, which downloads this SDK, is distributed separately
-to the publisher's organisation projects. The pixtreme SDK, version 3.10.1 or newer, is also required. When installing
+to the publisher's organisation projects. The pixtreme SDK, version 3.11.2 or newer, is also required. When installing
 archives manually, make both SDKs discoverable to CMake and their shared
 libraries discoverable to the operating system's library loader.
 
@@ -361,11 +361,17 @@ The encoder takes an explicit name and performs no pixel conversion.
 `VideoEncoder(name, time_base=Fraction(...), format=..., width=..., height=...,
 ...)` takes an exact pixtreme PixelBuffer description, including bit depth,
 alignment and colour declarations when specified. `send(pixels, pts)` requires
-matching layout, dimensions and colour; `pts` is an integer in the configured
+the layout, dimensions and colour supplied at creation. `pts` is an integer in the configured
 time base. The GPU-to-CPU copy finishes before `send()` returns, even when it
 returns `False`, so input storage is reusable. Encoding performs no colour or
-layout conversion. `frame_rate=Fraction(...)` is a separate optional declaration,
-not an inference from the timestamp clock.
+layout conversion. `frame_rate=Fraction(...)` specifies the nominal frame rate
+independently of the timestamp clock.
+
+Known pixtreme primaries, transfer and matrix tokens without H.273 codes are
+unspecified in the stream description. The `color_primaries`, `color_trc`, `colorspace`,
+`color_range` and `chroma_sample_location` encoder options override their
+respective output declarations. The chosen encoder writes those values where
+its bitstream supports them, and the stream description carries all five fields.
 `range="auto"` follows pixtreme's construction rule: full for RGB and legal for
 YUV/gray. C and C++ descriptions initialized with `PIXTREME_PIXEL_BUFFER_DESC_INIT`
 use this rule. An explicit null range (`None` in Python) remains unspecified;
