@@ -361,15 +361,17 @@ The encoder takes an explicit name and performs no pixel conversion.
 `VideoEncoder(name, time_base=Fraction(...), format=..., width=..., height=...,
 ...)` takes an exact pixtreme PixelBuffer description, including bit depth,
 alignment and colour declarations when specified. `send(pixels, pts)` requires
-the layout, dimensions and colour supplied at creation. `pts` is an integer in the configured
-time base. The GPU-to-CPU copy finishes before `send()` returns, even when it
+the layout and dimensions supplied at creation. It also checks each colour
+field whose common encoder option was omitted against the creation
+description. `pts` is an integer in the configured time base.
+The GPU-to-CPU copy finishes before `send()` returns, even when it
 returns `False`, so input storage is reusable. Encoding performs no colour or
 layout conversion. `frame_rate=Fraction(...)` specifies the nominal frame rate
 independently of the timestamp clock.
 
 Known pixtreme primaries, transfer and matrix tokens without H.273 codes are
 unspecified in the stream description. The `color_primaries`, `color_trc`, `colorspace`,
-`color_range` and `chroma_sample_location` encoder options override their
+`color_range` and `chroma_sample_location` common encoder options override their
 respective output declarations. The chosen encoder writes those values where
 its bitstream supports them, and the stream description carries all five fields.
 `range="auto"` follows pixtreme's construction rule: full for RGB and legal for
