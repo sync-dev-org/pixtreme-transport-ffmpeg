@@ -23,7 +23,7 @@ Install the Python package from [PyPI](https://pypi.org/project/pixtreme-transpo
 python -m pip install pixtreme-transport-ffmpeg
 ```
 
-The package requires CPython 3.12 or newer and `pixtreme>=3.14.2`. Wheels use the
+The package requires CPython 3.12 or newer and `pixtreme>=3.15.0`. Wheels use the
 CPython stable ABI (`abi3`). Linux x86_64 wheels require glibc 2.28 or newer.
 Check the assets in the [Release for your version](https://github.com/sync-dev-org/pixtreme-transport-ffmpeg/releases)
 for available platforms. Windows x86_64 artifacts are added only for versions
@@ -32,7 +32,7 @@ that have passed native Windows build and runtime checks.
 For C and C++, obtain the SDK archive from the same Release. The SDK contains
 shared libraries, public headers and a CMake package. A Conan 2 recipe named
 `pixtreme-transport-ffmpeg`, which downloads this SDK, is distributed separately
-to the publisher's organisation projects. The pixtreme SDK, version 3.14.2 or newer, is also required. When installing
+to the publisher's organisation projects. The pixtreme SDK, version 3.15.0 or newer, is also required. When installing
 archives manually, make both SDKs discoverable to CMake and their shared
 libraries discoverable to the operating system's library loader.
 
@@ -98,9 +98,19 @@ The original `time_base_numerator` and `time_base_denominator` integers retain
 unknown clock values. `time_base` provides a `Fraction` for valid clocks.
 Stream snapshots
 include `codec`, `kind`, codec `configuration`, time base, video/audio parameters
-and `packet_format` (`length_prefixed`, `annex_b`, `native` or `unknown`). Demux
-preserves these values without filling timestamps. By default, it returns the
-original packet bytes and configuration.
+and `packet_format` (`length_prefixed`, `annex_b`, `native` or `unknown`).
+By default, demux returns the original packet bytes and configuration.
+
+Demux returns the timestamps and durations stored in the container and leaves
+missing ones absent, because those of video cannot always be calculated exactly.
+The exception is an input whose stream list is complete at opening and holds
+only audio, apart from attached pictures: FFmpeg's standard processing supplies
+the values its container lacks. Formats without timestamps, such as MP3, ADTS
+AAC and WAV, therefore count from zero at the start of the supplied input, and
+keep that origin after a seek. MPEG-TS can add streams while it is read, so its
+missing values stay absent. The choice is made once, at opening: in an ffconcat
+list that starts with an audio-only file, video added by a later file can also
+carry values supplied by FFmpeg.
 
 Stream descriptions additionally expose optional integer `frame_count`
 (FFmpeg's `nb_frames`), `duration` and `start_time`. Duration and start time use
@@ -133,7 +143,7 @@ with ffmpeg.Demuxer("clip.mov") as demux:
 ```
 
 These are FFmpeg's reports at the time of the query, after opening and probing
-with the demuxer's timestamp-preserving settings. They can include FFmpeg's
+with the settings that give the packet values above. They can include FFmpeg's
 estimates and values inferred from other streams or the container. New queries
 may change as input is read; previously returned snapshots remain unchanged.
 The reports do not guarantee the total number of displayed pictures, the last
