@@ -23,7 +23,7 @@ Install the Python package from [PyPI](https://pypi.org/project/pixtreme-transpo
 python -m pip install pixtreme-transport-ffmpeg
 ```
 
-The package requires CPython 3.12 or newer and `pixtreme>=3.11.2`. Wheels use the
+The package requires CPython 3.12 or newer and `pixtreme>=3.14.2`. Wheels use the
 CPython stable ABI (`abi3`). Linux x86_64 wheels require glibc 2.28 or newer.
 Check the assets in the [Release for your version](https://github.com/sync-dev-org/pixtreme-transport-ffmpeg/releases)
 for available platforms. Windows x86_64 artifacts are added only for versions
@@ -32,7 +32,7 @@ that have passed native Windows build and runtime checks.
 For C and C++, obtain the SDK archive from the same Release. The SDK contains
 shared libraries, public headers and a CMake package. A Conan 2 recipe named
 `pixtreme-transport-ffmpeg`, which downloads this SDK, is distributed separately
-to the publisher's organisation projects. The pixtreme SDK, version 3.11.2 or newer, is also required. When installing
+to the publisher's organisation projects. The pixtreme SDK, version 3.14.2 or newer, is also required. When installing
 archives manually, make both SDKs discoverable to CMake and their shared
 libraries discoverable to the operating system's library loader.
 
@@ -245,6 +245,14 @@ report. Each value belongs to that picture; values from
 a later decoder context or an earlier picture are never copied into the report.
 Container fallback applies only to the GPU `PixelBuffer` colour declarations.
 
+Check `codec` before interpreting `nal_unit_type` and `slice_type`. For H.264
+pictures both fields carry the first slice's raw H.264 values. NAL unit type 5
+is IDR, 1 is a non-IDR slice, and 2 is slice data partition A. Slice types
+range from 0 to 9. A picture
+assembled from two field packets uses the first field's values. Both fields
+are unknown if either value is unreadable. These values describe the packet
+that produced the picture, including when pictures are reordered.
+
 HEVC pictures additionally expose the originating access unit's bitstream
 syntax, with the same definitions as pixtreme-transport-nvdec 0.14.0:
 
@@ -261,10 +269,10 @@ syntax, with the same definitions as pixtreme-transport-nvdec 0.14.0:
 | `vui_chroma_sample_loc_type` | The declared 4:2:0 chroma location (0–5); bottom for a field picture with `pic_struct` 2, 10 or 12, otherwise top |
 
 The `vui_*` values are bitstream declarations; the existing `color_*` values
-remain the decoder's report. Missing declarations and values that cannot be
-read from damaged input are `None`, independently for each field; HEVC syntax
-fields are all `None` for other codecs. An unreadable VUI does not stop decoding
-or retain the preceding SPS's declarations. SPS/PPS references and the packet's
+remain the decoder's report. Missing HEVC declarations and values that cannot
+be read from damaged input are `None`, independently for each field. All syntax
+fields are unknown for codecs other than H.264 and HEVC. An unreadable VUI does
+not stop decoding or retain the preceding SPS's declarations. SPS/PPS references and the packet's
 record preserve each picture's values across reordered output and SPS changes.
 
 HEVC upload and reader interlace checks use that picture's `field_seq_flag`
@@ -282,6 +290,23 @@ counter. PTS is never used to match packets to pictures: it can be missing or
 repeated. If several packets produce one picture, FFmpeg associates the first
 packet. If FFmpeg supplies no association, `packet_index` is unknown.
 
+For H.264 and HEVC Annex B with one access unit per packet, and AV1 with one
+temporal unit per packet and no spatial layers, every output picture has a known
+`packet_index`. For other packet layouts, completion timing and the presence of
+`packet_index` are unspecified.
+
+`take_completed()` returns each used number once, after any picture with that
+number has been returned or discarded. H.264, HEVC and AV1 can report completion
+during input as FFmpeg releases packet records.
+Reference pictures can delay a completion across any number of later packets.
+AV1 can retain the last failed packet until the next failure, END, flush or
+close. A packet marked corrupt completes on rejection.
+
+END after drain, flush and close finish all remaining numbers, including for
+codecs that only report completion at those points. Associate each received
+picture before taking completions. `take_completed()` remains available after
+close until the decoder is destroyed.
+
 Video decoder errors permit the following handling on the same handle:
 
 | Result or reason | Handling |
@@ -294,11 +319,14 @@ Video decoder errors permit the following handling on the same handle:
 
 After `DECODE_FAILED`, the caller chooses whether to continue, flush and restart
 from a key packet, or recreate the decoder. The library does not automatically
-flush or resend input. Following damaged or missing HEVC/H.264 packets, correct
-output is promised only from a subsequent undamaged HEVC IRAP (including IDR/CRA)
-or H.264 IDR with the necessary parameter sets, followed by undamaged input.
-Other codecs and causes have no recovery guarantee. Decoders can conceal damage
-without an error, so absence of an error does not prove correct samples.
+flush or resend input. Following damaged or missing packets, correct output
+resumes at a subsequent undamaged HEVC IRAP (including IDR/CRA) or H.264 IDR with
+the necessary parameter sets, followed by undamaged input. For AV1 with one
+temporal unit per packet and no spatial layers, flush after the damage or loss.
+Restart at an undamaged temporal unit that contains a sequence header and
+displays its key frame. Continue with undamaged input. The recovery guarantee
+is limited to these conditions. An error-free decode can still produce
+incorrect samples.
 Drain and receive pending pictures before flush to keep them: flush discards
 pending output. Begin with a key packet after construction or flush.
 
@@ -306,6 +334,15 @@ pending output. Begin with a key packet after construction or flush.
 `pcm` is owned interleaved 48000 Hz stereo signed 16-bit little-endian bytes,
 and `presentation_time` is the first sample's position in exact `Fraction`
 seconds. Audio decoding requires a positive stream time base and uses no GPU.
+
+Timestamped audio uses its supplied position. Audio without a timestamp follows
+the preceding audio. At construction, after `flush()`, or after audio is
+discarded, `receive()` consumes each frame it cannot place and raises
+`MISSING_TIMESTAMP`. Keep using the same decoder to resume at the next
+timestamped frame. When `DECODE_FAILED` or `MISSING_TIMESTAMP` discards audio,
+pending earlier PCM keeps its original position. A fresh resampler converts the
+later audio.
+
 Both decoder constructors copy the stream description; `send()` borrows its
 packet only for the call. Empty packet payloads are rejected; use `drain()` for
 end of input.
