@@ -223,6 +223,17 @@ It returns the same `DecodedPicture` type with `pixels=None`. Both receive
 operations consume the same display-order sequence: alternating them never
 returns a picture twice. `receive()` always supplies a `PixelBuffer`.
 
+`VideoDecoder(stream, allow_corrupted=True)` accepts packets marked as corrupt
+and returns the pictures FFmpeg produces, including pictures it reports as
+damaged. The default is `False`. In that mode, a marked packet or a picture
+reported as damaged raises `DECODE_FAILED`. Both receive methods report
+`DecodedPicture.corrupted`. It is true when the packet identified by
+`packet_index` was marked corrupt or FFmpeg reports damage on the picture. If
+several packets produce one picture, `corrupted` does not reflect marks on the
+second and later packets. False means that neither signal was present. The
+picture can still be incorrect, for example after referencing a damaged
+picture. Missing pictures and timestamps stay missing.
+
 Both operations return these optional picture-report fields (Python uses `None`,
 C++ uses `std::optional`, and C has a separate `<name>_known` bit for each value):
 
@@ -300,22 +311,29 @@ number has been returned or discarded. H.264, HEVC and AV1 can report completion
 during input as FFmpeg releases packet records.
 Reference pictures can delay a completion across any number of later packets.
 AV1 can retain the last failed packet until the next failure, END, flush or
-close. A packet marked corrupt completes on rejection.
+close. Under the default setting, a packet marked corrupt completes on rejection.
 
 END after drain, flush and close finish all remaining numbers, including for
 codecs that only report completion at those points. Associate each received
 picture before taking completions. `take_completed()` remains available after
 close until the decoder is destroyed.
 
-Video decoder errors permit the following handling on the same handle:
+The following table describes how to handle decoder errors.
 
 | Result or reason | Handling |
 |---|---|
 | `AGAIN`, `END` | Existing flow-control rules; handle state is unchanged |
 | `INVALID_ARGUMENT`, `INVALID_STATE` | Correct the call and continue; handle state is unchanged |
 | `INTERLACED`, `UNSUPPORTED_PIXEL_FORMAT`, `UNSUPPORTED_COLOUR` | Only that picture is consumed; receive subsequent pictures |
+| `MISSING_TIMESTAMP` | Only that audio is consumed; continue with the same decoder |
 | `DECODE_FAILED` | The library leaves the handle open and accepts subsequent operations under the normal send/receive/drain/flush/close rules; do not resend the failed packet |
-| `OUT_OF_MEMORY`, `GPU_FAILED`, any other reason | Recreate the decoder; subsequent behavior is not promised |
+| `OUT_OF_MEMORY`, `GPU_FAILED`, `INTERNAL_FAILED`, any other reason | Recreate the decoder; subsequent behavior is not promised |
+
+`DECODE_FAILED` covers input FFmpeg could not decode, damage reported on the
+input or output, features FFmpeg reports as unimplemented, and decoded audio
+whose format cannot be converted to PCM.
+`INTERNAL_FAILED` covers unexpected failures in the library and bugs reported
+by FFmpeg.
 
 After `DECODE_FAILED`, the caller chooses whether to continue, flush and restart
 from a key packet, or recreate the decoder. The library does not automatically
@@ -328,7 +346,9 @@ displays its key frame. Continue with undamaged input. The recovery guarantee
 is limited to these conditions. An error-free decode can still produce
 incorrect samples.
 Drain and receive pending pictures before flush to keep them: flush discards
-pending output. Begin with a key packet after construction or flush.
+pending output. Begin with a key packet after construction or flush. Flush does
+not always restore settings that a decoder read from damaged input. If intact
+packets keep raising `DECODE_FAILED`, recreate the decoder.
 
 `AudioDecoder(stream)` accepts the same packet type and returns `Audio` values:
 `pcm` is owned interleaved 48000 Hz stereo signed 16-bit little-endian bytes,
@@ -516,7 +536,7 @@ codec function name stands for `video` or `audio`.
 | Operation | C++ header and names | Main C functions (prefix omitted) |
 |---|---|---|
 | Demux and encoded values | `demuxer.hpp`: `Demuxer`, `DemuxerConfig`, `ContainerInfo`, `DurationEstimationMethod`, `Packet`, `StreamDescription` | `demuxer_open`, `demuxer_open_io`, `demuxer_open_with_config`, `demuxer_open_io_with_config`, `demuxer_stream_description`, `demuxer_get_container_info`, `demuxer_read`, `demuxer_seek`; `packet_create`, `packet_get_info`, `stream_description_create`, `stream_description_get_info` |
-| Decode and decoder registry | `decoder.hpp`: `VideoDecoder`, `AudioDecoder`, `DecodedPicture`, `Audio`, `DecodeStatus`, `decoders()` | `*_decoder_create`, `*_decoder_send`, `*_decoder_receive`, `video_decoder_receive_info`, `*_decoder_drain`, `*_decoder_flush`, `audio_get_info`, `decoder_count`, `decoder_get_info` |
+| Decode and decoder registry | `decoder.hpp`: `VideoDecoder`, `VideoDecoderConfig`, `AudioDecoder`, `DecodedPicture`, `Audio`, `DecodeStatus`, `decoders()` | `*_decoder_create`, `video_decoder_create_with_config`, `*_decoder_send`, `*_decoder_receive`, `video_decoder_receive_info`, `*_decoder_drain`, `*_decoder_flush`, `audio_get_info`, `decoder_count`, `decoder_get_info` |
 | Encode and encoder registry | `encoder.hpp`: `VideoEncoder`, `AudioEncoder`, `EncodeStatus`, `encoders()`, `default_encoder(kind)`, `default_pixel_format(codec)` | `*_encoder_create`, `*_encoder_send`, `*_encoder_receive`, `*_encoder_drain`, `*_encoder_stream_description`, `encoder_count`, `encoder_get_info`, `default_encoder`, `default_pixel_format` |
 | Mux and muxer registry | `muxer.hpp`: `Muxer`, `muxers()` | `muxer_create`, `muxer_create_io`, `muxer_add_stream`, `muxer_write_header`, `muxer_write_packet`, `muxer_write_trailer`, `muxer_count`, `muxer_get_info` |
 | Reader and errors | `reader.hpp`: `Reader`; `error.hpp`: `ReaderError`, `ErrorReason` | `reader_open`, `reader_read`, `reader_seek`, `reader_close`, `error_reason`, `error_path`, `error_message`, `error_release` |
@@ -531,6 +551,13 @@ release a returned PixelBuffer with pixtreme's destroy function. C audio bytes
 borrow from the owned audio handle until `audio_destroy`. Registry strings and
 format arrays borrow for the library lifetime, while C++ and Python registry
 queries return owned copies. No FFmpeg header or FFmpeg object is needed.
+
+In C++, pass `VideoDecoderConfig{.allow_corrupted = true}` after the stream and
+optionally pass a device after the config. In C, initialize the config with
+`PIXTREME_TRANSPORT_FFMPEG_VIDEO_DECODER_CONFIG_INIT` and set `allow_corrupted`
+to 1. Call `video_decoder_create_with_config(stream, &config, device, &decoder, &error)`.
+A null config selects the defaults. The config, `corrupted` report field, and
+`INTERNAL_FAILED` reason are available with C ABI 2.1.
 
 ## C++
 
